@@ -5,10 +5,10 @@ An agent skill and toolkit for running coordinated version-bump and security-upd
 It covers the full lifecycle:
 
 1. **Survey & prioritize** outdated packages and known vulnerabilities (Repology, OSV.dev, GitHub Advisories, NVD) weighted by CI presence, dependency fan-in, and maintainer activity.
-2. **Bump & deprecate** recipes in small batches with commit-SHA permalink evidence.
+2. **Bump & deprecate** one package per commit, keeping source evidence with the review.
 3. **Build & verify** inside Spack's `linux-gnu` CI container under a Landlock sandbox, governed by a memory-pressure-aware GNU make jobserver.
 4. **Triage & fix** build failures with a consistent handoff brief and live TUI dashboard.
-5. **Submit** clean, rebase-mergeable upstream pull requests.
+5. **Submit** reviewed changes on an authorized schedule using the latest CI-tested GitLab base.
 
 ## Installation
 
@@ -49,6 +49,7 @@ The runner scripts default to `~/bump-campaign` and `~/spack-packages`. Override
 - [`SKILL.md`](SKILL.md) — Skill entry point, workflow steps, and practical gotchas.
 - [`POLICY.md`](POLICY.md) — Prioritization rules, commit evidence standards, build loop design, and PR batching policy.
 - [`briefs/common-fix.md`](briefs/common-fix.md) — Handoff brief for fixing build failures.
-- [`examples/py-mako.md`](examples/py-mako.md) — Worked example of a commit message and recipe diff.
-- `scripts/` — Survey pipeline for generating `queue.csv`.
+- [`examples/py-mako.md`](examples/py-mako.md) — Worked example of a short commit, supporting evidence and recipe diff.
+- [Review and submission](references/submission.md) and [build notes](references/builds.md) — task-specific workflows.
+- `scripts/` — Survey analysis (`rows.json`), open PR checks, Spack URL verification and GitLab base selection.
 - `runner/` — Container wrapper, jobserver governor, build loop, dashboard, and CI lockfile diff tools.

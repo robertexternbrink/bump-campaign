@@ -1,12 +1,21 @@
 # Worked Example: `py-mako`
 
-This example demonstrates the expected commit message structure, reference-style permalink evidence, and recipe diff for a security version bump. (In a real commit, always verify the `sha256` with `spack checksum`.)
+This historical example separates the short message from the supporting evidence for a mixed change. Verify advisory ranges, severities, source hashes and requirements afresh before reusing any detail.
 
 ## Commit Message
 
 ```text
 py-mako: add v1.4.3, deprecate older versions
 
+Deprecate releases affected by TemplateLookup path traversal. The 1.4
+series requires newer Python, setuptools and MarkupSafe.
+
+Assisted-by: OpenAI Codex
+```
+
+## Supporting evidence for review
+
+```text
 Every version in the recipe is affected by path traversal in
 TemplateLookup (all affected ranges start at 0):
 

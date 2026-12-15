@@ -2,7 +2,7 @@
 
 This document defines how packages are prioritized, how individual bump commits are written and verified, how the containerized build loop is configured, and how changes are batched for upstream submission.
 
-All survey data can be regenerated from a fresh checkout using the scripts in `scripts/`.
+The survey scripts expect a populated survey directory. Supply the lockfiles, release and advisory data, dependency graphs, two-year author counts and a current PR index. Missing inputs mean the corresponding evidence is unknown.
 
 ## 1. Prioritization & Package Importance
 
@@ -29,7 +29,7 @@ Each package is assigned the highest tier satisfied by any of its signals:
 
 ### Outdatedness & Security Signals
 
-- **Repology outdatedness** is measured as `outdated / (outdated + newest)`. Spack-only packages and rolling/dev-only projects are excluded. Be aware that Repology produces false positives (roughly 1 in 9 in T1) due to mismatched project mappings or differing version schemes (for example, readline/bash patchlevels, `libedit`, `xproto`, `gnuconfig`, `qt` vs. Qt 6, or vendor toolchains). Always verify against upstream before bumping.
+- **Repology outdatedness** is measured as `outdated / (outdated + newest)`. Spack-only packages and rolling/dev-only projects are excluded. Be aware that Repology produces false positives (roughly 1 in 9 in T1) due to mismatched project mappings or differing version schemes (for example, readline/bash patchlevels, `libedit`, `xproto`, `gnuconfig`, `qt` vs. Qt 6, or vendor toolchains). Verify releases upstream. A feed's string ordering can place 1.9 after 1.10.
 - **Repology `vulnerable` flag** uses NVD CPE matching and can be noisy—it also flags packages already on the newest release when CVEs are unfixed or disputed. Only treat a package as actionable when it is both `vulnerable` *and* `outdated`, and a fixed release is confirmed upstream.
 - **OSV.dev** provides accurate vulnerability data for Python (`pypi=`) and R (`cran=`) packages by querying their newest non-deprecated Spack version.
 
@@ -44,52 +44,56 @@ Each package is assigned the highest tier satisfied by any of its signals:
 
 Skip maintainer-coordinated toolchains unless their maintainers explicitly request updates: `gcc`, `llvm*`, `rust*`, `cuda`, `rocm`/`hip*`, `intel-oneapi-*`, `python`, `openmpi`/`mpich`, and `boost`. They follow their own release processes and typically have active PRs already.
 
-## 2. Avoiding Overlap with Open PRs
+## 2. Avoiding overlap with open PRs
 
-- If an open upstream PR touches `packages/<pkg>/` and modifies **10 or fewer files**, treat `<pkg>` as blocked and skip it.
-- Cross-cutting PRs modifying **more than 10 files** (for example, repository-wide refactors or backports) do not block a bump. Keep your diff minimal—touch only `version()` entries and new `depends_on()` lines—so rebasing remains trivial on either side.
-- Re-check `gh pr list --search "<pkg> in:title"` right before starting work on a package and again before pushing, since survey snapshots go stale quickly.
+Refresh GitHub `spack/spack-packages` before editing, before pushing and when resuming an old candidate. Compare the target package with the latest `develop`. If the release already landed, retire the candidate. A changed recipe needs a fresh diff and review.
 
-## 3. Rules for a Single Bump
+1. Use `python3 scripts/open_prs.py PACKAGE ...`. It checks all open PRs, paginates changed files and includes renamed paths. Supplement it with `gh pr list --repo spack/spack-packages --state open --search "PACKAGE in:title"`. Titles alone miss bulk changes.
+2. Any package path touched in a PR of at most ten files blocks a duplicate. In larger PRs inspect the actual additions and deletions. Version entries, checksums, deprecations, `versions.json` and recipe additions, removals or renames block overlap. Unrelated mass refactors can coexist after checking the diff. Inspect nonstandard version tables and multiline edits manually if needed.
+3. Exit 0 means no blockers for the named packages, 1 identifies conflicts, 2 means verification is incomplete. Hold affected work on missing or truncated data. Refresh after a transient failure. Record the PR number and reason. When revising an existing PR, account for its own number separately and still check every other hit.
+4. When a candidate is blocked, continue with independent packages. Recheck after the competing PR closes or merges. Keep unresolved blockers out of the publishable count.
 
-1. **One commit per package.**
-   Use the subject format `<pkg>: add vX.Y.Z` (or `<pkg>: add vX.Y.Z, deprecate ...` when deprecating). Add only the latest release, plus the latest patch release of any older release series (such as LTS branches) that the recipe already tracks. Do not add intermediate releases.
+## 3. Rules for a single bump
 
-2. **Check the recipe's existing source URLs before adding an override.**
-   Start with the unchanged recipe's URL resolution for the exact target version, including any mirror mixin or `url_for_version()` method. Obtain the checksum with `spack checksum <pkg> X.Y.Z`. Check that the final recipe fetches the intended archive through its configured source URLs with the recorded checksum. Checksum discovery and an HTTP success alone can point to a different archive.
+### Release selection
 
-   - Add just the version and checksum when the existing resolution works. Compare archive checksums when considering a different mirror or a redirect. A release tarball and a Git tag archive can contain different files. If you switch archives, obtain the new checksum with Spack and verify the build.
-   - Use a per-version `url=` for a release that needs a different source. Record why the existing recipe cannot fetch the intended archive. Retry transient download failures before adding a URL override for them.
-   - For a permanent source move, consider a package-level `url` or `url_for_version()` change. Check each affected existing version against its recorded checksum and preserve version-specific exceptions for older archives as needed. Review a package-wide source migration as a recipe change, separately from version-only bumps.
+Start with the latest stable upstream release applicable to the recipe. Check the project's release series, package identity and existing versions using Spack version semantics. Skip intermediate releases and automatic backfills of older series. Preserve existing versions. Add another maintained release only for a documented need such as an exact downstream pin, a supported branch requested by the user or a dependency ceiling. Name the affected consumer and constraint. Distinguish multiple platform artifacts of one release from separate upstream releases.
 
-3. **Back every change with permalink evidence.**
-   Every recipe modification must be justified in the commit body using Markdown reference-style links (`[claim][1]` with `[1]: <permalink>` at the bottom). Pin all repository links to full commit SHAs (resolve tags with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`) and link to the exact line numbers.
+For a recipe that builds a subdirectory or bundled component, compare the current and proposed upstream tags. Check the component's own version, the files the recipe builds or installs, and any shared build inputs outside that directory. If the component is unchanged, skip the bump and record both tags and the evidence. For example, Vim tags `v9.2.1054` and `v9.2.1523` have identical `src/xxd` trees and the same `xxd` version string. Keep the recipe's version scheme unless a change is agreed separately.
 
-4. **Prove `when=` bounds with minimal reviewer effort.**
-   A changed dependency bound needs at most three links:
-   - the relevant line at the *last* tag with the old requirement,
-   - the relevant line at the *first* tag with the new requirement, and
-   - the relevant line at the newly added version.
+Keep one package per commit. Keep unrelated fixes, changes of maintainership, removals of `preferred=True`, new variants and cleanup separate. Do not assign maintainers based on past drafts. Check `spack maintainers --unmaintained` or the current recipe when grouping by ownership.
 
-   Set the `when=` bound to that first tag so a reviewer can verify it in three clicks without bisecting. Even if that intermediate version is not listed in the recipe, naming it in the bound (e.g., `@1.4:`) is fine as long as both boundary tags are linked.
+### Source selection and checksums
 
-5. **Provide evidence when nothing changed.**
-   If dependencies did not change, link the upstream build-metadata files (`pyproject.toml`, `CMakeLists.txt`, `configure.ac`, `meson.build`, etc.) at both the old and new tags—or a GitHub compare URL between the two commit SHAs—and state which files were compared.
+Inspect the unchanged recipe's URL template, mixins, redirects and version hooks before adding any override. With Spack configured for the intended checkout, run this from the toolkit in separate processes before and after the edit.
 
-6. **Deprecate on security fixes or upstream EOL.**
-   - Deprecate any version affected by a security fix—including upstream security advisories or release notes without a formal CVE ID—provided a fixed version remains available in the recipe, or when upstream has declared a series end-of-life.
-   - Cite the advisory (GHSA, CVE, or upstream notice), the affected version range, and the published severity rating. Recording advisory IDs and severities now makes it straightforward to migrate to Spack's structured `deprecated(..., reason="vuln", severity=..., labels=[...])` syntax once `spack-packages` requires Spack v1.3.
-   - Wrap three or more deprecated versions in `with default_args(deprecated=True):`.
-   - **Never remove existing versions.**
-   - Before deprecating, search dependent recipes for upper bounds (e.g., `depends_on("<pkg>@:X")`). If deprecating a version would force a dependent onto a deprecated version, leave that version non-deprecated and note why in the commit message.
+```bash
+spack python scripts/source_urls.py "$pkg" "$version" --expect-dir "$recipe_dir"
+spack checksum "$pkg" "$version"
+```
 
-7. **Handle `preferred=True` and forward-compatibility bounds cleanly.**
-   - `preferred=True` is often a historical artifact. When touching a recipe that has one, remove it in a **separate commit** if its original reason no longer applies (check `git log -S preferred` and explain why).
-   - If a bump breaks dependents, add forward-compatibility bounds for those dependents in **separate commits before the bump** in the same PR, using `depends_on("dep@:X.Y", when="@:A.B")` (colon before the version in both). Every bound requires evidence that the dependent actually breaks, not merely that it is untested.
-   - Keep unrelated recipe cleanups in their own separate commits (or separate PRs) with their own evidence.
+- The first command reports the actual fetcher and compares `url_for_version()` and `all_urls_for_version()` across retained releases and requested targets. Inspect a mismatch with matching, abstract and differently versioned specs. A URL comparison provides no evidence about archive bytes.
+- Verify that the final recipe fetches the intended archive with the recorded SHA-256. Test without a cache masking a broken source. An HTTP success, release page digest or checksum discovered via a different URL is insufficient.
+- If the original resolution works, add only the version and checksum. Before dropping redundant `url=` entries, compare all affected releases both individually and with all proposed removals applied. Spack may extrapolate from a neighboring release.
+- Keep each recipe URL in one string literal even if it exceeds the line length limit. Never split a URL into adjacent strings. Run `ruff check` and `ruff format --check` on the edited recipe. To spot split URLs, run `ruff check --select ISC001,ISC002 --config 'lint.flake8-implicit-str-concat.allow-multiline=false' "$recipe_dir/package.py"` and inspect only the changed URLs in this extra check.
+- Prefer the package URL for a permanent move. Use `url_version()` for version spelling and `url_for_version(self, version)` for a real archive, host, author or format boundary. Compare the **argument** (e.g. `version >= Version("1.86")`). A test against `self.spec` can select another release's archive. Keep a per-version `url=` for a verified one-off exception. Retry transient failures before changing a source.
+- For a source migration, check **every** affected historical checksum and platform. Release tarballs and tag archives may differ in generated files, contents or compression. Identify the reason before accepting a new digest, recalculate with Spack and validate affected builds. If the bytes change at an unchanged URL, investigate provenance and hold any unexplained mismatch. Preserve verified exceptions when needed. Classify migrations and hook edits as recipe changes.
 
-8. **Style and Python compatibility.**
-   Recipes must remain compatible with Python 3.6 (no walrus operator `:=`, no `f"{x=}"`) and pass `.ci/style_check.sh develop`.
+### Dependencies, patches and comments
+
+- Compare upstream build metadata at the previous and proposed releases. For changed bounds, find the last release with the old rule and the first with the new rule. Also check intervening releases for relaxations or reversals. Keep pinned source links with line numbers in review evidence. Resolve tags to full commit SHAs, for example with `gh api repos/OWNER/REPO/commits/TAG --jq .sha`.
+- Check which declared versions, development branches, variants, build systems and platforms actually match. Use `when="@0.19:"` only if the requirement begins at 0.19 and continues. Separate exact-version conditions need evidence of a gap. Bound temporary changes at both ends. Test the nearest releases on each side and the latest one. Check older specs for needless dependencies, even when they build successfully.
+- Spack combines matching constraints. An unconditional build dependency on `go` plus a conditional minimum for newer releases can be correct. Remove duplicate lines that impose no extra constraint. Two unconditional dependencies require both providers. Check which backends the recipe enables before translating an upstream “or”. Use a positive `requires()` for an actual requirement when it expresses the rule directly. Scope it to the relevant platform or build system.
+- Verify a dependent's actual failure before adding an upper bound. Prepare prerequisite fixes separately and recheck consumers after those changes land. Keep optional documentation, test extras and incidental variants out of a simple bump.
+- Prefer an upstream fix. If a patch is necessary, describe the failing behavior, who observes it, why the change works and the affected releases. Place a short, readable comment next to a non-obvious workaround. Verify lockfile-derived resources, including nested versions and digests, and explain why an offline build needs them.
+
+### Advisories and deprecations
+
+Match the exact project, packaged releases, platform and affected intervals to a primary advisory. Compare versions before and after the proposed diff. Keep the affected set, first fixed release, links and published severity in the review record. Check project advisories, GHSA, OSV and NVD for missing information. Use `unrated` when no rating is published.
+
+- Only claim a security fix if the change fixes a real exposure in the recipe. Omit unrelated advisories from the commit and PR.
+- Deprecate affected or upstream-EOL versions when a usable replacement remains. Inspect reverse dependencies and version ceilings first. If a dependent would be stranded, document the blocker and arrange the dependent fix first. If no fixed release exists, flag the risk and keep a usable version available.
+- Preserve old entries. Group three or more identical deprecations with `with default_args(deprecated=True):` where supported. Verify the resulting version metadata, including any nested conditions.
 
 ## 4. Build Verification Loop
 
@@ -102,20 +106,14 @@ Skip maintainer-coordinated toolchains unless their maintainers explicitly reque
   3. **Isolated retries for non-compliant builds.** Build systems that ignore the jobserver (such as Bazel, large LTO links, or `nvcc`) are caught by layer 1. When cgroup `memory.events` records an `oom_kill` or a build log shows `Killed signal terminated program`, retry that spec alone at `-j4`. Move packages that OOM twice onto the `HEAVY` list so they build in isolation.
   4. **Disk-backed temp space.** Point `TMPDIR` and Spack's build stage at disk rather than an in-memory `/tmp` tmpfs.
 
-## 5. Batching & Upstream Submission
+### Verification for review
 
-### Staging on a Fork
+Use the repository's CI-pinned Spack, supported recipe syntax and formatting checks. Check `git diff --check`, Ruff lint and format, and applicable `spack audit packages`, `configs` and `externals` in the intended checkout. Concretize the exact target and the relevant boundary cases. Confirm the installed version, recipe tree and DAG hash on the authorized builder. Record the build configuration, test scope and limitations. A green combined build can hide another unmerged package change. Check each upstream candidate on its own.
 
-During the campaign, group bumps by ecosystem (up to ~10 packages per branch) and open each batch as a draft PR on your fork against your campaign base branch. Mark a fork PR ready once all its roots and selected dependents build cleanly.
+## 5. Human review and submission
 
-Do not reference upstream `spack/spack` or `spack/spack-packages` issues or PRs (`#123`, `owner/repo#N`, or URLs) in commit messages or fork PR bodies—this avoids creating noisy cross-reference pings on upstream issues while staging.
+Follow the [Spack AI Usage Policy](https://github.com/spack/governance/blob/main/AI-POLICY.md), repository instructions and the current PR template. Keep the human contributor as author of record. Preserve legitimate human attribution. Do not add AI co-authors or sign a DCO for the contributor. Use `Assisted-by: OpenAI Codex` on Codex-written campaign commits. Identify the actual tool if another assistant contributed.
 
-### Bulk Upstream Submission
+If AI wrote recipe code, commit text or PR text, include the checked disclosure `- [x] AI tools generated part of this PR` and a brief accurate description of its contribution. The human contributor reviews and understands the change and posts upstream replies. Draft replies when requested. A generated trailer, build, approval of a different revision or fork review cannot substitute for human review of the final change.
 
-Once the campaign builds cleanly, cherry-pick commits onto fresh branches based on the latest completed GitLab `develop` pipeline commit (no force-pushing) and submit:
-
-1. **One security PR** containing all security-related bumps and deprecations, plus any forward-compatibility bounds and recipe fixes they require. Designed for rebase-merge, with a concise summary, a single line describing how it was tested, and an **Advisories by severity** table.
-2. **One general bumps PR** containing the remaining version bumps and their bounds, grouped together to avoid flooding the PR queue, with one commit per package for rebase-merge and a concise testing summary.
-3. **Small standalone PRs** for any unrelated recipe fixes discovered along the way.
-
-Make sure upstream PR bodies do not contain fork PR numbers (a bare `#19` will resolve to an unrelated upstream PR). After submitting upstream, close the staging fork PRs.
+Use [review and submission](references/submission.md) for message examples, release gates, scheduling and GitLab verification. Publish upstream only within the user's explicit authorization. Never infer permission to merge, close, force-push or reply from permission to open a PR.
