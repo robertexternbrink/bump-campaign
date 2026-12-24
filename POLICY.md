@@ -55,6 +55,10 @@ Refresh GitHub `spack/spack-packages` before editing, before pushing and when re
 
 ## 3. Rules for a single bump
 
+### Preflight
+
+Follow the [review gate](references/preflight.md) before editing and on the actual candidate, including each member of a bulk change. Verify that every new dependency has a real in-tree consumer or include the consumer with it. Validate each commit with only earlier commits available. A green build against an integration branch can hide a missing prerequisite. Check for at least one usable stable provider under the combined bounds.
+
 ### Release selection
 
 Start with the latest stable upstream release applicable to the recipe. Check the project's release series, package identity and existing versions using Spack version semantics. Skip intermediate releases and automatic backfills of older series. Preserve existing versions. Add another maintained release only for a documented need such as an exact downstream pin, a supported branch requested by the user or a dependency ceiling. Name the affected consumer and constraint. Distinguish multiple platform artifacts of one release from separate upstream releases.
@@ -84,10 +88,25 @@ spack checksum "$pkg" "$version"
 - Compare upstream build metadata at the previous and proposed releases. For changed bounds, find the last release with the old rule and the first with the new rule. Also check intervening releases for relaxations or reversals. Keep pinned source links with line numbers in review evidence. Resolve tags to full commit SHAs, for example with `gh api repos/OWNER/REPO/commits/TAG --jq .sha`.
 - Check which declared versions, development branches, variants, build systems and platforms actually match. Use `when="@0.19:"` only if the requirement begins at 0.19 and continues. Separate exact-version conditions need evidence of a gap. Bound temporary changes at both ends. Test the nearest releases on each side and the latest one. Check older specs for needless dependencies, even when they build successfully.
 - Spack combines matching constraints. An unconditional build dependency on `go` plus a conditional minimum for newer releases can be correct. Remove duplicate lines that impose no extra constraint. Two unconditional dependencies require both providers. Check which backends the recipe enables before translating an upstream “or”. Use a positive `requires()` for an actual requirement when it expresses the rule directly. Scope it to the relevant platform or build system.
-- Verify a dependent's actual failure before adding an upper bound. Prepare prerequisite fixes separately and recheck consumers after those changes land. Keep optional documentation, test extras and incidental variants out of a simple bump.
+- Use version prefixes or ranges in recipes. Justify patch-level pins or `@=` with source evidence. Exact matches exclude custom suffixes. Use `%` to match a direct dependency when required and `^` for a dependency anywhere in the DAG. Verify the resulting specs.
+- Prepare independent prerequisite fixes separately and recheck consumers after those changes land. Keep optional documentation, test extras and incidental variants out of a simple bump.
 - Prefer an upstream fix. If a patch is necessary, describe the failing behavior, who observes it, why the change works and the affected releases. Place a short, readable comment next to a non-obvious workaround. Verify lockfile-derived resources, including nested versions and digests, and explain why an offline build needs them.
 
+- Check the release archive's backend, extras, markers, lockfile, generated files and native headers. Verify ABI and toolchain requirements against the actual code. Check installed metadata, executable permissions and runtime paths in the default configuration, relevant variants and affected development versions.
+- Preserve viable virtual providers. Apply implementation-specific requirements to the selected provider and test alternatives. Verify a concrete dependency is actually required before replacing a virtual.
+
+### Forward compatibility
+
+Check upstream changes for removed APIs, formats, supported configurations or defaults on every bump, even across minor and patch releases. A successful provider build alone cannot establish compatibility. Follow [Spack's compatibility guidance](https://spack.readthedocs.io/en/latest/packaging_guide_creation.html#specifying-backward-and-forward-compatibility).
+
+1. For a known or suspected break, run `spack python scripts/forward_compat.py PACKAGE ... --expect-repo /path/to/repos/spack_repo/builtin` against the intended checkout. Review inherited, conditional and build-only dependencies too. Examine virtual matches against the actual provider, including its conditions. The output lists possible consumers and all their declared versions. Verify applicability separately.
+2. Identify exactly which releases and configurations still use the incompatible interface. Check upstream code or reproduce the failure. Inspect existing constraints and the last working and first incompatible releases. A major version change alone is insufficient evidence.
+3. Add a narrow upper bound in each affected consumer as a separate `depends_on` next to the original, preserving its types, lower bounds and applicable conditions. For example, when only consumer versions through 1.2 require the old build format, add `depends_on("py-flit@:3", when="@:1.2", type="build")` next to the existing build dependency. Keep a safe compatible provider release non-deprecated.
+4. Include these bounds in the same PR as the breaking bump, one commit per changed package. Check §2 for every path. Verify that affected specs still concretize with a supported release, exclude the incompatible combination and test unaffected versions with the new release where applicable. Hold incomplete updates, including in bulk, and report conflicts with review or grouping requirements.
+
 ### Advisories and deprecations
+
+Collect [release coverage evidence](references/advisories.md) across the complete recipe, including older maintained series and the proposed default. Compare distribution advisories with upstream advisories and releases, including fixes without identifiers. Validate platform and component scope. A registry may cover a different release series. Check for maintained patch releases before retiring a whole series.
 
 Match the exact project, packaged releases, platform and affected intervals to a primary advisory. Compare versions before and after the proposed diff. Keep the affected set, first fixed release, links and published severity in the review record. Check project advisories, GHSA, OSV and NVD for missing information. Use `unrated` when no rating is published.
 

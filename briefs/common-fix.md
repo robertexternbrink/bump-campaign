@@ -22,6 +22,7 @@ Your goal is to fix each assigned failure with the smallest well-justified recip
 - Follow [the campaign policy](../POLICY.md) §§2–3. Check current open PRs including bulk diffs before editing, accounting for the assigned PR itself. Preserve the reviewed scope.
 - **Attach evidence to the review notes.** Keep the commit focused on the change and its reason. Use reference-style links (`[claim][1]` with `[1]: https://github.com/<org>/<repo>/blob/<full-commit-sha>/<path>#L<a>-L<b>` or a commit URL). Never link to mutable branch or tag names—resolve tags to full commit SHAs with `gh api repos/<org>/<repo>/commits/<tag> --jq .sha` or `git ls-remote`.
 - **Verify every version range.** Check both sides of each boundary, later relaxations and the actual build systems or variants. Verify generated URLs and retained checksums before adding an override.
+- Run the [review gate](../references/preflight.md) on the effective dependencies and consumer edges. Reproduce the failing downstream operation with the proposed fix. Report any necessary changes outside this assignment.
 - **Use this order when selecting a fix**
   1. An existing upstream fix—either a newer release we can add, or `patch("<upstream-commit>.patch", sha256=..., when=...)`.
   2. A forward-compatibility bound (`depends_on("foo@:X", when="@:Y")`) placed next to the dependency it constrains.

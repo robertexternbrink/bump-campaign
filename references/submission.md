@@ -10,6 +10,10 @@ Use the active campaign's fork, staging branch and dashboard when present. Verif
 
 For campaign totals, count a package once. Separate pure bumps, verified security fixes, deprecation-only changes, recipe-only changes and new packages. Split mixed work by whether it fixes a verified advisory. Use patch, source, dependency, small and complex change filters within these groups. Report maintained and unmaintained splits against the same snapshot. Flag unknown ownership explicitly.
 
+## Final verification and corrections
+
+Run the [review gate](preflight.md) on the final series as well as each relevant base. Recheck all package paths for upstream overlap. For compatibility changes, verify the affected consumer recipes and usable fallback are in the actual PR. Confirm the remote head, files and commits before describing any correction as delivered. Keep a locally tested fix separate from a published change.
+
 ## Short, useful messages
 
 For a pure version addition use the same short subject for the commit and PR title. Include the campaign trailer in the commit.
@@ -29,6 +33,7 @@ For nontrivial changes, explain the reason a reviewer needs. Include only releva
 | New package | Name the direct consumers, versions and relevant conditions. For example, “The proposed karchive and kconfig recipes use Extra CMake Modules at build time.” Distinguish blocked or planned consumers from packages already on develop. If none remain, justify the package independently or hold it. |
 | Additional older release | Name the real constraint, e.g. “Keep the 0.8 series available because Poetry requires findpython below 0.9.” |
 | Security fix | Identify affected packaged releases, advisory, first fixed version and any intentional deprecation exception. |
+| Recipe license change | Compare the existing recipe's old and new `license()` declarations, including conditions. State the affected licenses and version ranges in the package commit and its PR entry, including in bulk PRs. Mention additions and removals. Describe metadata corrections as such. Cite the upstream license file or release history when reporting actual relicensing. Omit unchanged licenses, SPDX headers and first declarations for entirely new packages. |
 | Patch or workaround | State the symptom, where it occurs and how the fix addresses it. Explain when the patch can be removed. |
 
 ## Scheduling
